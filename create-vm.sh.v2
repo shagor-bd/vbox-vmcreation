@@ -1,0 +1,174 @@
+#!/bin/bash
+set -e
+
+# -------------------------------------------------------------------
+# CONFIGURATION
+# -------------------------------------------------------------------
+VM_PREFIX="ubuntu-test"
+VM_COUNT=2
+RAM=2048
+CPUS=2
+LOCAL_CLOUD_IMG="$HOME/cloudinit/noble-server-cloudimg-amd64.img"
+WORKDIR="$HOME/vbox-auto"
+BASE_IMG="$WORKDIR/base/ubuntu-base.vdi"
+
+HOSTONLY_IFACE="vboxnet5"
+HOSTONLY_IP="172.16.16.1"
+HOSTONLY_NETMASK="255.255.255.0"
+
+# -------------------------------------------------------------------
+# CREATE WORKDIR
+# -------------------------------------------------------------------
+mkdir -p "$WORKDIR/base"
+mkdir -p "$WORKDIR/cloudinit"
+
+cd "$WORKDIR"
+
+# -------------------------------------------------------------------
+# CHECK / CREATE HOST-ONLY NETWORK
+# -------------------------------------------------------------------
+echo "[+] Ensuring host-only interface $HOSTONLY_IFACE exists..."
+
+if ! VBoxManage list hostonlyifs | grep -q "$HOSTONLY_IFACE"; then
+    echo "[+] Creating $HOSTONLY_IFACE..."
+    VBoxManage hostonlyif create
+fi
+
+echo "[+] Configuring $HOSTONLY_IFACE..."
+VBoxManage hostonlyif ipconfig "$HOSTONLY_IFACE" --ip "$HOSTONLY_IP" --netmask "$HOSTONLY_NETMASK"
+
+# -------------------------------------------------------------------
+# DOWNLOAD + CONVERT UBUNTU CLOUD IMAGE IF NOT EXIST
+# -------------------------------------------------------------------
+if [ ! -f "$BASE_IMG" ]; then
+    echo "[+] Using local Ubuntu cloud image: $LOCAL_CLOUD_IMG"
+    qemu-img convert -O vdi "$LOCAL_CLOUD_IMG" "$BASE_IMG"
+    echo "[+] Base VDI created at: $BASE_IMG"
+fi
+
+# -------------------------------------------------------------------
+# CREATE VMS
+# -------------------------------------------------------------------
+for i in $(seq 1 $VM_COUNT); do
+    VM_NAME="${VM_PREFIX}-${i}"
+    SSH_PORT=$((2200 + i))
+    HOSTONLY_IP_SUFFIX=$((i + 1))  # 172.16.16.2, 172.16.16.3, etc.
+
+    echo ""
+    echo "--------------------------------------------------------------"
+    echo "[+] Creating VM: $VM_NAME"
+    echo "--------------------------------------------------------------"
+
+    # Create VM-specific cloud-init directory
+    VM_CLOUDINIT_DIR="$WORKDIR/cloudinit/${VM_NAME}"
+    mkdir -p "$VM_CLOUDINIT_DIR"
+
+    # Create cloud-init user-data with FIXED network config
+    cat > "$VM_CLOUDINIT_DIR/user-data" <<EOF
+#cloud-config
+users:
+  - name: ubuntu
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - $(cat ~/.ssh/id_rsa.pub)
+
+package_update: true
+package_upgrade: true
+
+# Write network configuration directly to netplan
+write_files:
+  - path: /etc/netplan/99-cloud-init-custom.yaml
+    content: |
+      network:
+        version: 2
+        ethernets:
+          enp0s8:
+            dhcp4: true
+            optional: true
+            set-name: "enp0s8"
+
+packages:
+  - net-tools
+  - bind9-utils
+  - curl
+  - wget
+  - git
+
+runcmd:
+  - echo "Applying custom network configuration..."
+  - netplan generate
+  - netplan apply
+  - systemctl enable systemd-networkd
+  - systemctl restart systemd-networkd
+  - echo "Cloud-init completed on \$(date)" > /home/ubuntu/cloud-init.log
+  - chown ubuntu:ubuntu /home/ubuntu/cloud-init.log
+
+power_state:
+  mode: reboot
+  timeout: 300
+  condition: True
+EOF
+
+    # Create meta-data with instance-specific info
+    cat > "$VM_CLOUDINIT_DIR/meta-data" <<EOF
+instance-id: ${VM_NAME}
+local-hostname: ${VM_NAME}
+EOF
+
+    echo "[+] Generating seed.iso for ${VM_NAME}..."
+    cloud-localds "$VM_CLOUDINIT_DIR/seed.iso" \
+        "$VM_CLOUDINIT_DIR/user-data" \
+        "$VM_CLOUDINIT_DIR/meta-data"
+
+    # Clone disk
+    VBoxManage clonemedium disk "$BASE_IMG" "$WORKDIR/${VM_NAME}.vdi" --format VDI
+
+    # Create VM
+    VBoxManage createvm --name "$VM_NAME" --register \
+        --ostype "Ubuntu_64"
+
+    # Hardware settings
+    VBoxManage modifyvm "$VM_NAME" \
+        --memory "$RAM" \
+        --cpus "$CPUS" \
+        --graphicscontroller vmsvga
+
+    # Adapter 1: NAT
+    VBoxManage modifyvm "$VM_NAME" \
+        --nic1 nat \
+        --nictype1 82540EM \
+        --cableconnected1 on
+
+    # SSH port forwarding for NAT adapter
+    VBoxManage modifyvm "$VM_NAME" --natpf1 "ssh,tcp,,${SSH_PORT},,22"
+
+    # Adapter 2: Host-only (vboxnet5)
+    VBoxManage modifyvm "$VM_NAME" \
+        --nic2 hostonly \
+        --hostonlyadapter2 "$HOSTONLY_IFACE" \
+        --nictype2 82540EM \
+        --cableconnected2 on
+
+    # Storage
+    VBoxManage storagectl "$VM_NAME" \
+        --name "SATA" --add sata --controller IntelAhci
+
+    VBoxManage storageattach "$VM_NAME" \
+        --storagectl "SATA" --port 0 --device 0 \
+        --type hdd --medium "$WORKDIR/${VM_NAME}.vdi"
+
+    VBoxManage storageattach "$VM_NAME" \
+        --storagectl "SATA" --port 1 --device 0 \
+        --type dvddrive --medium "$VM_CLOUDINIT_DIR/seed.iso"
+
+    # Start VM headless
+    VBoxManage startvm "$VM_NAME" --type headless
+
+    echo "[+] $VM_NAME created and started!"
+    echo "    SSH via NAT: ssh ubuntu@127.0.0.1 -p ${SSH_PORT}"
+    echo "    Host-only network: 172.16.16.x (auto-assigned)"
+done
+
+echo ""
+echo "[✔] All VMs created successfully!"

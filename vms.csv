@@ -1,0 +1,3 @@
+vm_name,host_name,cpu_count,memory_gb,ip_address
+vm1,hostA,1,1,172.16.16.15
+vm2,hostB,2,4,172.16.16.16
