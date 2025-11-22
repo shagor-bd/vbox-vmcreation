@@ -1,3 +1,7 @@
 vm_name,host_name,cpu_count,memory_gb,ip_address
-vm1,hostA,1,1,172.16.16.15
-vm2,hostB,2,4,172.16.16.16
+lb-1,loadbalancer01,1,1,192.168.0.21
+lb-2,loadbalancer02,1,1,192.168.0.22
+master1,master01,2,2,192.168.0.33
+master2,master02,2,2,192.168.0.34
+master3,master03,2,2,192.168.0.35
+worker1,worker01,2,2,192.168.0.36

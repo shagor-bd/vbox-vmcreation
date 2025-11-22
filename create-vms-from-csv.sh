@@ -4,7 +4,7 @@ set -e
 # -------------------------------------------------------------------
 # CONFIGURATION
 # -------------------------------------------------------------------
-CSV_FILE="/home/shagorbd/cloudinit/vms.csv"  # Path to your CSV file
+CSV_FILE="/home/shagorbd/Git/vbox-vmcreation/vms.csv"  # Path to your CSV file
 LOCAL_CLOUD_IMG="$HOME/cloudinit/noble-server-cloudimg-amd64.img"
 WORKDIR="$HOME/vbox-auto"
 BASE_IMG="$WORKDIR/base/ubuntu-base.vdi"
@@ -138,9 +138,6 @@ write_files:
       network:
         version: 2
         ethernets:
-          enp0s3:
-            dhcp4: true
-            optional: true
           enp0s8:
             addresses:
               - ${IP_ADDRESS}/24
@@ -155,6 +152,7 @@ packages:
   - wget
   - git
   - cloud-guest-utils
+  - socat
 
 runcmd:
   # Blacklist problematic vmwgfx driver

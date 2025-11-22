@@ -1,0 +1,21 @@
+# openebs-storage-pool.yaml
+apiVersion: openebs.io/v1alpha1
+kind: StoragePool
+metadata:
+  name: cstor-disk-pool
+  namespace: openebs
+spec:
+  type: hostdir
+  path: "/var/openebs"
+---
+apiVersion: openebs.io/v1alpha1
+kind: StoragePoolClaim
+metadata:
+  name: cstor-disk-pool
+  namespace: openebs
+spec:
+  name: cstor-disk-pool
+  type: hostdir
+  maxPools: 1
+  poolSpec:
+    poolType: striped

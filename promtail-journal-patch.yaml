@@ -1,0 +1,14 @@
+spec:
+  template:
+    spec:
+      containers:
+      - name: promtail
+        volumeMounts:
+        - name: journal
+          mountPath: /var/log/journal
+          readOnly: true
+      volumes:
+      - name: journal
+        hostPath:
+          path: /var/log/journal
+          type: DirectoryOrCreate

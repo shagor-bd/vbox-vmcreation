@@ -1,0 +1,26 @@
+---
+apiVersion: cstor.openebs.io/v1
+kind: CStorPoolCluster
+metadata:
+  name: cstor-disk-pool
+  namespace: openebs
+spec:
+  pools:
+    - nodeSelector:
+        kubernetes.io/hostname: "worker01"
+      dataRaidGroups:
+        - blockDevices:
+            - blockDeviceName: "blockdevice-57fb4b7341c9d8b0703a92a245cb9155"
+      poolConfig:
+        dataRaidGroupType: "stripe"
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cstor-csi-disk
+provisioner: cstor.csi.openebs.io
+allowVolumeExpansion: true
+parameters:
+  cas-type: "cstor"
+  cstorPoolCluster: "cstor-disk-pool"
+  replicaCount: "1"

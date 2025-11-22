@@ -1,1 +1,3 @@
 *.img
+my-root-ca.crt
+my-root-ca.key
